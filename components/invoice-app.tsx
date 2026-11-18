@@ -1,5 +1,6 @@
 'use client';
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState,type ReactElement} from 'react';
+import type {DocumentProps} from '@react-pdf/renderer';
 import {useTheme} from 'next-themes';
 import {ArrowRight,Check,Download,FilePlus2,Loader2,Moon,Send,Sun,WandSparkles} from 'lucide-react';
 import {Orb} from '@/components/orb';
@@ -105,7 +106,8 @@ export function InvoiceApp(){
     // Heavy PDF renderer is loaded ONLY on click, keeping the landing page fast.
     const [{pdf},{InvoicePdf}]=await Promise.all([import('@react-pdf/renderer'),import('@/components/pdf-document')]);
     const {createElement}=await import('react');
-    const blob=await pdf(createElement(InvoicePdf,{invoice:invoiceRow.invoice})).toBlob();
+    const pdfDocument=createElement(InvoicePdf,{invoice:invoiceRow.invoice}) as ReactElement<DocumentProps>;
+    const blob=await pdf(pdfDocument).toBlob();
     const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;
     a.download=`${invoiceRow.invoice.invoice_number.replace(/[^A-Za-z0-9_.-]/g,'_')}.pdf`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
   }catch(e){console.error('PDF generation error',e);setError('PDF export failed. Try again after checking the invoice data.');}finally{setPdfBusy(false);}
