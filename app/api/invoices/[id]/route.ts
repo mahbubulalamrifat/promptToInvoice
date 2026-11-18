@@ -40,14 +40,19 @@ export async function PATCH(req:NextRequest,{params}:{params:Promise<{id:string}
   if(row.revision!==request.revision)throw new ApiError(409,'Invoice changed in another tab. Reload before saving.');
   await rateLimit(req,request.mode==='ai'?'ai':'write',row.ownerHash);
   let invoice:Invoice;
+  let assistantMessage:string|undefined;
   if(request.mode==='manual')invoice=request.invoice;
-  else invoice=await aiInvoice(request.prompt,row.invoice,request.history);
+  else {
+   const outcome=await aiInvoice(request.prompt,row.invoice,request.history);
+   if(!outcome.changed)return noStore({id,revision:row.revision,invoice:row.invoice,assistant_message:outcome.reply,changed:false});
+   invoice=outcome.invoice;assistantMessage=outcome.reply;
+  }
   const {data,error}=await db().from('invoices')
    .update({invoice_data:invoice,revision:row.revision+1,updated_at:new Date().toISOString()})
    .eq('id',id).eq('owner_hash',row.ownerHash).eq('revision',row.revision)
    .select('revision').maybeSingle();
   if(error)throw new ApiError(503,'Unable to save invoice.');
   if(!data)throw new ApiError(409,'Invoice was updated in another tab. Reload before saving.');
-  return noStore({id,revision:data.revision,invoice});
+  return noStore({id,revision:data.revision,invoice,assistant_message:assistantMessage,changed:true});
  }catch(error){return responseError(error);}
 }

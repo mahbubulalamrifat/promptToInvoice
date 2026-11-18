@@ -15,7 +15,7 @@ export function InvoiceEditor({invoice:inv,onChange,onSave,onCancel,saving}:Prop
  const controlClass='h-10 bg-white text-slate-900 dark:bg-white';
  const numeric=(v:string)=>v===''?0:Number(v);
  const total=totals(inv).total;
- return <form onSubmit={e=>{e.preventDefault();onSave();}} className="paper mx-auto w-full max-w-3xl rounded-xl bg-white p-4 text-slate-900 shadow-xl shadow-indigo-900/5 ring-1 ring-slate-900/10 sm:p-7">
+ return <form onSubmit={e=>{e.preventDefault();onSave();}} className="paper mx-auto w-full max-w-3xl rounded-xl bg-white p-4 text-slate-900 shadow-sm ring-1 ring-slate-900/10 sm:p-7">
    <h2 className="font-display mb-4 text-xl font-bold">Invoice details</h2>
    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
     <Field label="Number"><Input className={controlClass} value={inv.invoice_number} maxLength={40} onChange={e=>set('invoice_number',e.target.value)} required/></Field>

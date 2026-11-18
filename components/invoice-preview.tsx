@@ -1,7 +1,7 @@
 import {formatDate,lineAmount,money,totals,type Invoice} from '@/lib/invoice';
 export function InvoicePreview({invoice:inv}:{invoice:Invoice}){
  const t=totals(inv);const fmt=(v:number)=>money(v,inv.currency);
- return <article className="paper mx-auto w-full max-w-3xl overflow-hidden rounded-xl bg-white text-sm text-slate-900 shadow-xl shadow-indigo-900/5 ring-1 ring-slate-900/10 sm:text-[15px]">
+ return <article className="paper mx-auto w-full max-w-3xl overflow-hidden rounded-xl bg-white text-sm text-slate-900 shadow-sm ring-1 ring-slate-900/10 sm:text-[15px]">
   <div className="p-4 sm:p-8">
    <header className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
     <div className="min-w-0"><h2 className="break-words text-lg font-bold">{inv.from.company_name||inv.from.name||'Your business name'}</h2>

@@ -8,7 +8,7 @@ const contentSecurityPolicy = [
   "object-src 'none'",
   "form-action 'self'",
   "img-src 'self' data:",
-  `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ''}`,
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDevelopment ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "connect-src 'self'",

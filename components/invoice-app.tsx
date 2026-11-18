@@ -10,7 +10,9 @@ import {InvoiceEditor} from '@/components/invoice-editor';
 import {InvoicePreview} from '@/components/invoice-preview';
 import {examples,formatDate,invoiceSchema,money,totals,type Invoice,type InvoiceRow} from '@/lib/invoice';
 
-type Message={id:number;role:'user'|'assistant';text:string;json?:Invoice};
+type Message={id:number;role:'user'|'assistant';text:string;json?:Invoice;contextual?:boolean};
+type AiInvoiceResponse=InvoiceRow&{assistant_message?:string;changed?:boolean};
+type CreateInvoiceResponse=InvoiceRow|{needs_input:true;assistant_message:string};
 const PROMPTS=['Add 10% tax','Change the rate to 150','Due in 14 days','Add a 5% discount','Switch to EUR'];
 const LAST_ID='pti-last-invoice-id';
 
@@ -54,13 +56,14 @@ export function InvoiceApp(){
  const [hero,setHero]=useState('');
  const [chatText,setChatText]=useState('');
  const [messages,setMessages]=useState<Message[]>([]);
+ const [clarifying,setClarifying]=useState(false);
  const [busy,setBusy]=useState(false);
  const [pdfBusy,setPdfBusy]=useState(false);
  const [loading,setLoading]=useState(true);
  const [view,setView]=useState<'doc'|'chat'>('doc');
  const [error,setError]=useState('');
  const counter=useRef(1);
- const addMessage=useCallback((role:'user'|'assistant',text:string,json?:Invoice)=>setMessages(prev=>[...prev,{id:counter.current++,role,text,json}]),[]);
+ const addMessage=useCallback((role:'user'|'assistant',text:string,json?:Invoice,contextual=true)=>setMessages(prev=>[...prev,{id:counter.current++,role,text,json,contextual}]),[]);
  const load=useCallback(async(id:string)=>{
   const row=await api<InvoiceRow>(`/api/invoices/${encodeURIComponent(id)}`);
   setInvoiceRow(row);setDraft(row.invoice);setMessages([{id:counter.current++,role:'assistant',text:`Invoice ${row.invoice.invoice_number} loaded. Edit the invoice or ask me to change it.`,json:row.invoice}]);setEditing(false);setError('');setView('doc');localStorage.setItem(LAST_ID,row.id);
@@ -69,10 +72,14 @@ export function InvoiceApp(){
    try{const id=localStorage.getItem(LAST_ID);if(id&&active){try{await load(id);}catch{localStorage.removeItem(LAST_ID);}}}finally{if(active)setLoading(false);}
  };void init();return()=>{active=false;};},[load]);
  const create=async(input:string)=>{
-   const text=input.trim();if(busy||text.length<12){setError('Describe the work in at least 12 characters.');return;}
-   setBusy(true);setError('');setMessages([{id:counter.current++,role:'user',text}]);setInvoiceRow(null);
+   const text=input.trim();if(busy||text.length<2){setError('Enter at least 2 characters.');return;}
+   const history=messages.filter(message=>message.contextual!==false).slice(-10).map(({role,text:messageText})=>({role,text:messageText.slice(0,500)}));
+   setBusy(true);setError('');setHero('');addMessage('user',text);setInvoiceRow(null);
    try{
-    const row=await api<InvoiceRow>('/api/invoices',{method:'POST',body:JSON.stringify({prompt:text})});
+    const result=await api<CreateInvoiceResponse>('/api/invoices',{method:'POST',body:JSON.stringify({prompt:text,history})});
+    if('needs_input' in result){setClarifying(true);addMessage('assistant',result.assistant_message);return;}
+    const row=result;
+    setClarifying(false);
     setInvoiceRow(row);setDraft(row.invoice);setEditing(false);setView('doc');localStorage.setItem(LAST_ID,row.id);
     addMessage('assistant',`Invoice created for ${row.invoice.to.company_name||row.invoice.to.name||'your client'}. Total: ${money(totals(row.invoice).total,row.invoice.currency)}. Due: ${formatDate(row.invoice.due_date)}. Review any missing fields before downloading.`,row.invoice);
    }catch(e){setError(e instanceof Error?e.message:'Unable to create invoice.');}
@@ -84,10 +91,12 @@ export function InvoiceApp(){
   try{
    // Keep user turns and successful invoice-state summaries. Transient provider
    // errors are UI feedback, not conversational facts for the next AI request.
-   const history=messages.filter(message=>message.role==='user'||message.json).slice(-10).map(({role,text:messageText})=>({role,text:messageText.slice(0,500)}));
-   const row=await api<InvoiceRow>(`/api/invoices/${invoiceRow.id}`,{method:'PATCH',body:JSON.stringify({mode:'ai',prompt:text,history,revision:invoiceRow.revision})});
-   setInvoiceRow(row);setDraft(row.invoice);setView('doc');addMessage('assistant',`Invoice updated. New total: ${money(totals(row.invoice).total,row.invoice.currency)}.`,row.invoice);
-  }catch(e){const message=e instanceof Error?e.message:'AI edit failed.';setError(message);addMessage('assistant',message);}
+   const history=messages.filter(message=>message.contextual!==false).slice(-10).map(({role,text:messageText})=>({role,text:messageText.slice(0,500)}));
+   const row=await api<AiInvoiceResponse>(`/api/invoices/${invoiceRow.id}`,{method:'PATCH',body:JSON.stringify({mode:'ai',prompt:text,history,revision:invoiceRow.revision})});
+   setInvoiceRow(row);setDraft(row.invoice);
+   if(row.changed===false)addMessage('assistant',row.assistant_message||'How can I help with this invoice?');
+   else {setView('doc');addMessage('assistant',row.assistant_message||`Invoice updated. New total: ${money(totals(row.invoice).total,row.invoice.currency)}.`,row.invoice);}
+  }catch(e){const message=e instanceof Error?e.message:'AI edit failed.';setError(message);addMessage('assistant',message,undefined,false);}
   finally{setBusy(false);}
  };
  const save=async()=>{
@@ -112,33 +121,35 @@ export function InvoiceApp(){
     a.download=`${invoiceRow.invoice.invoice_number.replace(/[^A-Za-z0-9_.-]/g,'_')}.pdf`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
   }catch(e){console.error('PDF generation error',e);setError('PDF export failed. Try again after checking the invoice data.');}finally{setPdfBusy(false);}
  };
- const startNew=()=>{setInvoiceRow(null);setDraft(null);setMessages([]);setHero('');setChatText('');setEditing(false);setError('');localStorage.removeItem(LAST_ID);};
+ const startNew=()=>{setInvoiceRow(null);setDraft(null);setMessages([]);setClarifying(false);setHero('');setChatText('');setEditing(false);setError('');localStorage.removeItem(LAST_ID);};
  const loadingIndicator=<div className="flex min-h-[100dvh] items-center justify-center"><Loader2 size={24} className="animate-spin text-indigo-500"/><span className="ml-3 text-sm text-slate-500">Loading invoices…</span></div>;
+ const creationComposer=<form className={(clarifying?'rounded-xl shadow-none':'rounded-2xl shadow-lg shadow-black/5 dark:shadow-black/30')+' relative w-full overflow-hidden border border-input bg-background text-left transition focus-within:border-indigo-500 focus-within:ring-3 focus-within:ring-indigo-500/20'} onSubmit={e=>{e.preventDefault();void create(hero);}}>
+   <Textarea rows={clarifying?2:3} maxLength={900} autoFocus value={hero} onChange={e=>setHero(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void create(hero);}}} aria-label={clarifying?'Reply to the invoice assistant':'Describe your invoice'} placeholder={clarifying?'Type your answer…':'Describe the work, client, rate, and due date…'} className={(clarifying?'min-h-24':'min-h-32')+' max-h-52 resize-none border-0 bg-transparent px-4 pb-16 pt-4 text-sm leading-relaxed shadow-none focus-visible:border-transparent focus-visible:ring-0 sm:text-base dark:bg-transparent'} disabled={busy}/>
+   <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-center justify-between gap-3">
+    <span className="hidden text-xs text-muted-foreground sm:block"><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-sans">Enter</kbd> to send <span className="mx-1">·</span> <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-sans">Shift + Enter</kbd> for a new line</span>
+    <Button type="submit" size="lg" className="pointer-events-auto ml-auto min-w-28 bg-indigo-600 px-4 text-white shadow-sm hover:bg-indigo-500 dark:bg-indigo-500 dark:text-white dark:hover:bg-indigo-400" disabled={busy||hero.trim().length<2}>{busy?<Loader2 size={16} className="animate-spin"/>:<ArrowRight size={16}/>} {clarifying?'Reply':'Generate'}</Button>
+   </div>
+  </form>;
  if(loading)return loadingIndicator;
  if(!invoiceRow)return <main className="grid min-h-[100dvh] place-items-center px-4 py-8" style={{paddingTop:'max(2rem,env(safe-area-inset-top))'}}>
   <div className="absolute right-4 top-4"><ThemeToggle/></div>
   <div className="grid w-full max-w-2xl justify-items-center gap-5 text-center">
-   <Orb/>
-   <h1 className="font-display mt-2 text-4xl font-bold leading-[1.05] tracking-tight sm:text-6xl">Describe the work.<br/>Get the invoice.</h1>
-   <p className="max-w-[46ch] text-slate-500 dark:text-slate-400">Type what you did, for whom, and when it’s due. PromptToInvoice builds the line items, totals and dates for you.</p>
-   <form className="relative w-full overflow-hidden rounded-2xl border border-input bg-background text-left shadow-xl shadow-indigo-900/10 transition focus-within:border-indigo-500 focus-within:ring-3 focus-within:ring-indigo-500/20" onSubmit={e=>{e.preventDefault();void create(hero);}}>
-    <Textarea rows={3} maxLength={900} autoFocus value={hero} onChange={e=>setHero(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void create(hero);}}} aria-label="Describe your invoice" placeholder="Describe the work, client, rate, and due date…" className="min-h-32 max-h-52 resize-none border-0 bg-transparent px-4 pb-16 pt-4 text-sm leading-relaxed shadow-none focus-visible:border-transparent focus-visible:ring-0 sm:text-base dark:bg-transparent" disabled={busy}/>
-    <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-center justify-between gap-3">
-     <span className="hidden text-xs text-muted-foreground sm:block"><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-sans">Enter</kbd> to generate · <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-sans">Shift + Enter</kbd> for a new line</span>
-     <Button type="submit" size="lg" className="pointer-events-auto ml-auto min-w-28 bg-indigo-600 px-4 text-white shadow-sm hover:bg-indigo-500 dark:bg-indigo-500 dark:text-white dark:hover:bg-indigo-400" disabled={busy||hero.trim().length<12}>{busy?<Loader2 size={16} className="animate-spin"/>:<ArrowRight size={16}/>} Generate</Button>
-    </div>
-   </form>
-   <div className="flex flex-wrap justify-center gap-2">{examples.map(e=><button key={e} type="button" onClick={()=>setHero(e)} className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-500 transition hover:border-indigo-500 hover:text-slate-900 dark:border-slate-700 dark:hover:text-white">{e}</button>)}</div>
-   {error&&<p role="alert" className="w-full rounded-xl border border-rose-200 bg-rose-50 p-3 text-left text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">{error}</p>}
-   <p className="max-w-xl text-xs text-slate-400">No account needed. Your invoice is private to this browser&apos;s guest session. AI requests are processed by third-party free models; avoid sensitive personal details.</p>
-  </div>
+    <Orb/>
+    <h1 className="font-display mt-2 text-4xl font-bold leading-[1.05] tracking-tight sm:text-6xl">Describe the work.<br/>Get the invoice.</h1>
+    <p className="max-w-[46ch] text-slate-500 dark:text-slate-400">Type what you did, for whom, and when it’s due. PromptToInvoice builds the line items, totals and dates for you.</p>
+    {clarifying&&<div className="w-full space-y-2 text-left" aria-live="polite"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">A quick follow-up</p>{messages.slice(-6).map(message=><div key={message.id} className={message.role==='user'?'ml-auto max-w-[82%] rounded-2xl rounded-br-sm bg-indigo-600 px-3.5 py-2.5 text-sm text-white':'mr-auto max-w-[82%] rounded-2xl rounded-bl-sm bg-muted px-3.5 py-2.5 text-sm text-foreground'}>{message.text}</div>)}</div>}
+    {creationComposer}
+    {!clarifying&&<div className="flex flex-wrap justify-center gap-2">{examples.map(example=><button key={example} type="button" onClick={()=>setHero(example)} className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-500 transition hover:border-indigo-500 hover:text-slate-900 dark:border-slate-700 dark:hover:text-white">{example}</button>)}</div>}
+    {error&&<p role="alert" className="w-full rounded-xl border border-rose-200 bg-rose-50 p-3 text-left text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">{error}</p>}
+    <p className="max-w-xl text-xs text-slate-400">No account needed. Your invoice is private to this browser&apos;s guest session. AI requests are processed by third-party free models; avoid sensitive personal details.</p>
+   </div>
  </main>;
  return <div className="flex h-[100dvh] flex-col overflow-hidden">
    <header className="no-print flex shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900 sm:px-4">
     <div className="mr-auto flex min-w-0 items-center gap-2 font-display text-base font-bold tracking-tight sm:text-lg"><Orb small/><span className="truncate">PromptToInvoice</span></div>
     <ThemeToggle/>
     <Button type="button" variant="outline" size="sm" onClick={startNew} disabled={busy}><FilePlus2 size={15}/> <span className="hidden sm:inline">New invoice</span><span className="sm:hidden">New</span></Button>
-    <Button type="button" size="sm" disabled={busy||pdfBusy||editing} onClick={()=>void download()}>{pdfBusy?<Loader2 size={15} className="animate-spin"/>:<Download size={15}/>} <span className="hidden sm:inline">{pdfBusy?'Preparing PDF…':'Download PDF'}</span><span className="sm:hidden">PDF</span></Button>
+    <Button type="button" size="sm" className="hidden" disabled={busy||pdfBusy||editing} onClick={()=>void download()}>{pdfBusy?<Loader2 size={15} className="animate-spin"/>:<Download size={15}/>} <span className="hidden sm:inline">{pdfBusy?'Preparing PDF…':'Download PDF'}</span><span className="sm:hidden">PDF</span></Button>
    </header>
    {error&&<div role="alert" className="no-print shrink-0 border-b border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">{error} <button className="ml-2 underline" onClick={()=>setError('')}>Dismiss</button></div>}
    <div className="grid min-h-0 flex-1 lg:grid-cols-[340px_1fr]">
