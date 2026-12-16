@@ -1,5 +1,10 @@
 -- Paste into Supabase -> SQL Editor. Run ONCE, BEFORE starting the app.
 -- No anonymous client is allowed to read invoices or rate-limit data.
+--
+-- RLS is enabled WITHOUT policies on purpose: combined with REVOKE from
+-- anon/authenticated, every browser JWT path is denied. The Next.js server
+-- uses the service role key only. Do not add a anon/authenticated policy
+-- unless you also redesign ownership checks.
 create table if not exists public.invoices (
   id uuid primary key default gen_random_uuid(),
   owner_hash text not null,

@@ -23,9 +23,11 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 function ThemeToggle() {
-  const { theme, setTheme, resolvedTheme } = useTheme(); const [mounted, setMounted] = useState(false); useEffect(() => setMounted(true), []);
+  const { theme, setTheme, resolvedTheme } = useTheme();
   return <Button type="button" size="icon" variant="ghost" aria-label="Toggle dark mode" title="Toggle dark mode" onClick={() => setTheme((resolvedTheme || theme) === 'dark' ? 'light' : 'dark')}>
-    {mounted && resolvedTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</Button>;
+    <Sun size={18} className="hidden dark:block" />
+    <Moon size={18} className="dark:hidden" />
+  </Button>;
 }
 function Chat({ messages, busy, prompt, setPrompt, submit, disabled }: { messages: Message[]; busy: boolean; prompt: string; setPrompt: (s: string) => void; submit: (text: string) => void; disabled: boolean }) {
   const bottom = useRef<HTMLDivElement>(null);
@@ -144,7 +146,7 @@ export function InvoiceApp() {
       <div className="relative z-10 w-full">{creationComposer}</div>
       {!clarifying && <div className="flex flex-wrap justify-center gap-2">{examples.map(example => <button key={example} type="button" onClick={() => setHero(example)} className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-500 transition hover:border-indigo-500 hover:text-slate-900 dark:border-slate-700 dark:hover:text-white">{example}</button>)}</div>}
       {error && <p role="alert" className="w-full rounded-xl border border-rose-200 bg-rose-50 p-3 text-left text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">{error}</p>}
-      {!clarifying && <p className="max-w-xl text-xs text-slate-400">No account needed. Your invoice is private to this browser&apos;s guest session. AI requests are processed by third-party free models; avoid sensitive personal details.</p>}
+      {!clarifying && <p className="max-w-xl text-xs text-slate-400">No account needed. Your invoice is private to this browser&apos;s guest session. AI requests go through OpenRouter; avoid sensitive personal details.</p>}
     </div>
   </main>;
   return <div className="flex h-[100dvh] flex-col overflow-hidden">

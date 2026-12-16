@@ -5,6 +5,7 @@ out/
 .env.*
 !.env.example
 *.log
+*.tsbuildinfo
 .tsbuildinfo
 .DS_Store
 .vercel/

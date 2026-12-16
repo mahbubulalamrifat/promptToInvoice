@@ -8,9 +8,12 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.mjs"
+    "test": "tsx --test tests/*.test.ts",
+    "eval": "tsx scripts/eval.ts",
+    "mcp:stdio": "tsx --conditions=react-server scripts/mcp-stdio.mts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@react-pdf/renderer": "^4.3.1",
     "@supabase/supabase-js": "^2.57.0",
     "class-variance-authority": "^0.7.1",
@@ -35,6 +38,7 @@
     "eslint": "^9.35.0",
     "eslint-config-next": "^16.4.6",
     "tailwindcss": "^4.3.3",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.2"
   },
   "engines": {

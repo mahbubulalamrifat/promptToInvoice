@@ -37,17 +37,29 @@ function ipHash(req:NextRequest){
  const ip=forwarded.split(',')[0].trim().slice(0,100);
  return createHmac('sha256',env('RATE_LIMIT_SALT')).update(ip).digest('hex').slice(0,32);
 }
+async function consumeLimits(limits:Array<[string,number,number]>){
+ const client=db();
+ for(const [p_key,p_window_seconds,p_limit] of limits){
+  const {data,error}=await client.rpc('consume_rate_limit',{p_key,p_window_seconds,p_limit});
+  if(error){console.error('Rate limit RPC failed:',error.message);throw new ApiError(503,'Database rate limiter is unavailable. Check Supabase setup.');}
+  if(data!==true)throw new ApiError(429,'Rate limit reached. Please try again later.');
+ }
+}
 export async function rateLimit(req:NextRequest,mode:'ai'|'write'|'read',ownerHash?:string){
  // Fail closed: if the database/RPC fails, the LLM is never called.
- const client=db();const key=ipHash(req);
+ const key=ipHash(req);
  const limits: Array<[string,number,number]> = mode==='ai'
   ? [[`ai:ip:${key}`,3600,15],[`ai:ip:${key}`,86400,35]]
   : mode==='write' ? [[`write:ip:${key}`,3600,120]] : [[`read:ip:${key}`,3600,300]];
  if(ownerHash&&mode==='ai')limits.push([`ai:guest:${ownerHash.slice(0,32)}`,3600,25]);
- for(const [p_key,p_window_seconds,p_limit] of limits){
-   const {data,error}=await client.rpc('consume_rate_limit',{p_key,p_window_seconds,p_limit});
-   if(error){console.error('Rate limit RPC failed:',error.message);throw new ApiError(503,'Database rate limiter is unavailable. Check Supabase setup.');}
-   if(data!==true)throw new ApiError(429,'Rate limit reached. Please try again later.');
- }
+ await consumeLimits(limits);
+}
+/** Rate limits for MCP tool calls, keyed by hashed token owner (never the raw token). */
+export async function rateLimitMcp(mode:'ai'|'write'|'read',ownerHash:string){
+ const short=ownerHash.slice(0,32);
+ const limits: Array<[string,number,number]> = mode==='ai'
+  ? [[`mcp:ai:${short}`,3600,30],[`mcp:ai:${short}`,86400,80]]
+  : mode==='write' ? [[`mcp:write:${short}`,3600,120]] : [[`mcp:read:${short}`,3600,300]];
+ await consumeLimits(limits);
 }
 export const idSchema=z.uuid();

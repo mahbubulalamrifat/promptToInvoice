@@ -18,6 +18,8 @@ const contentSecurityPolicy = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Keep the MCP SDK out of the route bundle (optional Node transports / schemas).
+  serverExternalPackages: ['@modelcontextprotocol/sdk'],
   // No cache for API responses; add security policy headers.
   async headers() {
     return [{ source: '/(.*)', headers: [
