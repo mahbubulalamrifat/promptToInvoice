@@ -2,9 +2,6 @@
 
 **PromptToInvoice** turns plain-English work descriptions into structured, editable invoices — then lets you refine them in a conversational assistant.
 
-> Demo: _[add deployed URL here]_  
-> Screenshots: _[add hero / editor / chat captures under `docs/` and link them here]_
-
 ---
 
 ## What it does
@@ -307,16 +304,6 @@ curl -s http://localhost:3000/api/mcp \
 ```
 
 Or open [MCP Inspector](https://github.com/modelcontextprotocol/inspector) against `http://localhost:3000/api/mcp` and set the `Authorization` header.
-
----
-
-## Screenshots
-
-| | |
-| --- | --- |
-| Landing / prompt | _TODO_ |
-| Invoice + assistant | _TODO_ |
-| MCP tool call | _TODO_ |
 
 ---
 
